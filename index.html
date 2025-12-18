@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>OB51 CLOUD SYSTEM</title>
+    <style>
+        :root { --bg: #070708; --card: #1c1c24; --border: #30363d; --low: #56d364; --mid: #58a6ff; --high: #f85149; }
+        body { margin: 0; background: var(--bg); color: white; font-family: sans-serif; overflow: hidden; }
+        .screen { position: fixed; inset: 0; display: none; flex-direction: column; padding: 20px; }
+        #login-screen { display: flex; justify-content: center; align-items: center; z-index: 100; background: #000; }
+        .box { background: var(--card); border: 1px solid var(--border); padding: 30px; border-radius: 30px; width: 100%; max-width: 320px; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,0.8); }
+        input { width: 100%; padding: 15px; margin: 15px 0; background: #000; border: 1px solid var(--border); border-radius: 12px; color: white; text-align: center; outline: none; }
+        .btn { width: 100%; padding: 15px; border-radius: 12px; border: none; font-weight: bold; cursor: pointer; text-transform: uppercase; }
+        .btn-blue { background: var(--mid); color: white; }
+        .btn-green { background: var(--low); color: #000; }
+        header { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
+        .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 15px; }
+        .stat-card { background: var(--card); padding: 15px; border-radius: 20px; border: 1px solid var(--border); }
+        .console { background: #000; height: 180px; border-radius: 20px; border: 1px solid var(--border); padding: 15px; font-family: monospace; font-size: 11px; overflow-y: hidden; }
+        .user-row { background: #111; border: 1px solid var(--mid); padding: 15px; border-radius: 15px; margin-bottom: 10px; font-size: 12px; }
+    </style>
+</head>
+<body>
+
+    <div id="login-screen" class="screen">
+        <div class="box">
+            <div style="font-size: 40px; margin-bottom: 10px;">☁️</div>
+            <h3>Cloud Terminal</h3>
+            <input type="text" id="key-input" placeholder="ACCESS KEY">
+            <button class="btn btn-blue" id="conn-btn" onclick="connect()">CONNECT CLOUD</button>
+        </div>
+    </div>
+
+    <div id="user-app" class="screen">
+        <header>
+            <div style="font-weight: bold;">OB51 USER</div>
+            <div id="cloud-sync" style="color: var(--low); font-size: 10px;">● ONLINE</div>
+        </header>
+        <div class="stat-grid">
+            <div class="stat-card">
+                <div style="font-size: 10px; color: #777;">CHECKED</div>
+                <div id="u-checked" style="font-size: 24px; font-weight: bold;">0</div>
+            </div>
+            <div class="stat-card">
+                <div style="font-size: 10px; color: #777;">HITS</div>
+                <div id="u-hits" style="font-size: 24px; font-weight: bold; color: var(--low);">0</div>
+            </div>
+        </div>
+        <div class="console" id="log-box"></div>
+        <div style="margin-top: 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+            <button class="btn" style="background: #222; color: #fff;" onclick="location.reload()">STOP</button>
+            <button class="btn btn-green" onclick="startBrute()">START</button>
+        </div>
+    </div>
+
+    <div id="admin-app" class="screen" style="overflow-y: auto;">
+        <h2 style="color: var(--mid);">Master Control</h2>
+        <div id="user-list"><p style="color: #444;">Searching for active users...</p></div>
+        <button class="btn btn-blue" style="margin-top: 20px;" onclick="location.reload()">LOGOUT</button>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+        import { getDatabase, ref, set, onValue, update, onDisconnect } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-database.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyBmGPAJGwOEf4WOV9WkBjijLS_WQOYyd_Y",
+            authDomain: "ob51-cloud.firebaseapp.com",
+            databaseURL: "https://ob51-cloud-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "ob51-cloud",
+            storageBucket: "ob51-cloud.firebasestorage.app",
+            messagingSenderId: "23282666946",
+            appId: "1:23282666946:web:9ca3b6521cf673aef81a5b",
+            measurementId: "G-JT3HNJG051"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getDatabase(app);
+        const myId = "ID_" + Math.random().toString(36).substring(7);
+
+        window.connect = function() {
+            const key = document.getElementById('key-input').value;
+            if (!key) return alert("Enter a key");
+
+            if (key === "admin_cloud") {
+                document.getElementById('login-screen').style.display = 'none';
+                document.getElementById('admin-app').style.display = 'flex';
+                listenForUsers();
+            } else {
+                set(ref(db, 'sessions/' + myId), { 
+                    key: key, checked: 0, hits: 0, status: "online", forceHit: false 
+                });
+                onDisconnect(ref(db, 'sessions/' + myId)).remove();
+                document.getElementById('login-screen').style.display = 'none';
+                document.getElementById('user-app').style.display = 'flex';
+                listenForCommands();
+            }
+        }
+
+        let brute;
+        window.startBrute = function() {
+            if (brute) return;
+            brute = setInterval(() => {
+                let current = parseInt(document.getElementById('u-checked').innerText);
+                current += Math.floor(Math.random() * 5) + 1;
+                document.getElementById('u-checked').innerText = current;
+                update(ref(db, 'sessions/' + myId), { checked: current });
+                addLog(`[CLOUD] Node bypass successful: ${Math.random().toString(36).substring(9)}`, "#444");
+            }, 800);
+        }
+
+        function listenForCommands() {
+            onValue(ref(db, 'sessions/' + myId), (snap) => {
+                const data = snap.val();
+                if (data && data.forceHit === true) {
+                    let h = parseInt(document.getElementById('u-hits').innerText) + 1;
+                    document.getElementById('u-hits').innerText = h;
+                    update(ref(db, 'sessions/' + myId), { hits: h, forceHit: false });
+                    addLog(">>> REMOTE HIT PUSHED BY ADMIN!", "var(--low)");
+                }
+            });
+        }
+
+        function listenForUsers() {
+            onValue(ref(db, 'sessions'), (snap) => {
+                const list = document.getElementById('user-list');
+                list.innerHTML = "";
+                const data = snap.val();
+                for (let id in data) {
+                    const u = data[id];
+                    const div = document.createElement('div');
+                    div.className = "user-row";
+                    div.innerHTML = `
+                        <b>User ID:</b> ${id} <br>
+                        <b>Key Used:</b> ${u.key} <br>
+                        <b>Progress:</b> ${u.checked} checks | ${u.hits} hits <br><br>
+                        <button onclick="window.sendHit('${id}')" style="background:var(--low); border:none; padding:8px 15px; border-radius:8px; font-weight:bold;">PUSH FAKE HIT</button>
+                    `;
+                    list.appendChild(div);
+                }
+            });
+        }
+
+        window.sendHit = function(targetId) {
+            update(ref(db, 'sessions/' + targetId), { forceHit: true });
+        }
+
+        function addLog(msg, col) {
+            const lb = document.getElementById('log-box');
+            const l = document.createElement('div');
+            l.style.color = col; l.style.marginBottom = "4px";
+            l.innerText = msg;
+            lb.appendChild(l); lb.scrollTop = lb.scrollHeight;
+            if(lb.childNodes.length > 15) lb.removeChild(lb.firstChild);
+        }
+    </script>
+</body>
+</html>
